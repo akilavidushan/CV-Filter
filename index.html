@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CV Filter Tool</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/static/images/elephant-logo.png" />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;600;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    textarea { font-family: 'Outfit', sans-serif; }
+    textarea::placeholder { font-family: 'Outfit', sans-serif; color: #aaa; }
+    body {
+      background: linear-gradient(135deg, #00b2b2, #003f5c);
+      font-family: 'Outfit', sans-serif;
+      display: flex; align-items: center; justify-content: center;
+      min-height: 100vh; margin: 0; padding: 20px;
+    }
+    .container {
+      background: rgba(0, 31, 63, 0.3);
+      border-radius: 20px; padding: 40px 30px; max-width: 550px; width: 100%;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+      text-align: center; position: relative;
+      backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    .header h2 { font-weight: 800; font-size: 2rem; color: #ffffff; margin: 0; }
+    .subtext { font-weight: 400; color: #ffffff; margin-bottom: 25px; font-size: 0.95rem; }
+    .logo { height: 80px; }
+    .custom-file-upload {
+      display: inline-block; padding: 12px 24px; background-color: #014965; border-radius: 999px;
+      font-size: 1rem; cursor: pointer; transition: background-color 0.3s ease; font-weight: 600;
+      width: 100%; text-align: center; margin-bottom: 20px; color: #ffffff;
+    }
+    .custom-file-upload:hover { background-color: #003e5a; }
+    input[type="file"] { display: none; }
+    textarea {
+      border: none; background-color: #f0f8fa; border-radius: 12px; padding: 16px; width: 100%;
+      font-size: 1.1rem; height: 150px; resize: none; margin-bottom: 20px;
+    }
+    textarea::placeholder { color: #888; }
+    .btn {
+      background-color: #00425c; color: #fff; border: none; border-radius: 999px; padding: 14px 40px;
+      font-weight: 600; font-size: 1rem; transition: background-color 0.3s ease;
+    }
+    .btn:hover { background-color: #003148; cursor: pointer; }
+    .btn[disabled] { opacity: 0.6; cursor: not-allowed; }
+    #results { margin-top: 20px; color:#fff; font-size:1rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="title-block">
+        <h2>CV FILTER</h2>
+        <p class="subtext">Upload ZIP file of CVs</p>
+      </div>
+      <img src="/static/images/elephant-logo.png" alt="Elephant House Logo" class="logo">
+    </div>
+
+    <form id="cvForm" enctype="multipart/form-data">
+      <label for="cvZip" id="fileButton" class="custom-file-upload">SELECT FILE</label>
+      <input type="file" id="cvZip" name="cvZip" accept=".zip" required />
+      <textarea id="prompt" name="prompt" placeholder="Describe the Ideal Candidate (Skills, Experience, Education...)" required></textarea>
+      <button type="submit" class="btn" id="submitBtn">SUBMIT</button>
+    </form>
+
+    <div id="results"></div>
+  </div>
+
+  <script>
+    const API_URL = "/filter";
+
+    const form = document.getElementById("cvForm");
+    const submitButton = document.getElementById("submitBtn");
+    const fileInput = document.getElementById("cvZip");
+    const fileButton = document.getElementById("fileButton");
+    const promptInput = document.getElementById("prompt");
+    const resultsDiv = document.getElementById("results");
+
+    let downloadUrl = null;
+    let mode = "submit"; // can be "submit" or "download"
+
+    // Allow re-selecting same file
+    fileInput.addEventListener("click", () => {
+      fileInput.value = "";
+    });
+
+    // Reset state on file change
+    fileInput.addEventListener("change", () => {
+      fileButton.innerText = fileInput.files[0] ? `SELECTED FILE - ${fileInput.files[0].name}` : "SELECT FILE";
+      resetUI();
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      if (mode === "download" && downloadUrl) {
+        // Act as download button
+        const a = document.createElement("a");
+        a.href = downloadUrl;
+        a.download = "";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return;
+      }
+
+      if (!fileInput.files[0]) {
+        alert("Please select a .zip file.");
+        return;
+      }
+
+      submitButton.disabled = true;
+      submitButton.textContent = "Filtering...";
+
+      const formData = new FormData();
+      formData.append("cvZip", fileInput.files[0]);
+      formData.append("prompt", promptInput.value);
+
+      try {
+        const res = await fetch(API_URL, { method: "POST", body: formData });
+        const ct = res.headers.get("content-type") || "";
+        if (!res.ok || !ct.includes("application/json")) {
+          alert(`Filtering failed: ${res.status}`);
+          resetUI();
+          return;
+        }
+
+        const data = await res.json();
+        downloadUrl = data.download_url || null;
+
+        const passed = Number.isFinite(data.passed) ? data.passed : "-";
+        const total  = Number.isFinite(data.total)  ? data.total  : "-";
+        resultsDiv.textContent = `${passed} out of ${total} CVs matched`;
+
+        if (downloadUrl) {
+          mode = "download";
+          submitButton.textContent = "DOWNLOAD RESULTS";
+        }
+
+        submitButton.disabled = false;
+      } catch (err) {
+        console.error(err);
+        alert("Error filtering CVs.");
+        resetUI();
+      }
+    });
+
+    function resetUI() {
+      downloadUrl = null;
+      mode = "submit";
+      resultsDiv.textContent = "";
+      submitButton.disabled = false;
+      submitButton.textContent = "SUBMIT";
+    }
+  </script>
+</body>
+</html>
